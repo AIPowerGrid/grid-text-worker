@@ -116,3 +116,70 @@ async def test_worker_registration_context_uses_alias_and_preserves_cap(
             )
         )
         assert await worker._detect_context() == expected
+
+
+LOADED = {"models": [model("catalog/model", [("served-alias", 65536)])]}
+UNKNOWN_PATH = httpx.Response(200, json={"error": "Unexpected endpoint or method."})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend_type", ["openai", "ollama"])
+async def test_stored_backend_types_fall_back_to_loaded_context(backend_type):
+    """Setup stores LM Studio as OpenAI-compatible; older setups stored Ollama."""
+    worker = StreamingWorker.__new__(StreamingWorker)
+    worker.spec = SimpleNamespace(
+        backend_type=backend_type,
+        url="http://127.0.0.1:1234" + ("" if backend_type == "ollama" else "/v1"),
+        model_name="served-alias",
+        api_key="",
+        max_context=0,
+    )
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://127.0.0.1:1234/api/v1/models").mock(
+            return_value=httpx.Response(200, json=LOADED)
+        )
+        router.get("http://127.0.0.1:1234/v1/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": "served-alias"}]})
+        )
+        router.get("http://127.0.0.1:1234/api/ps").mock(return_value=UNKNOWN_PATH)
+        assert await worker._detect_context() == 65536
+
+
+@pytest.mark.asyncio
+async def test_reported_max_model_len_skips_the_lmstudio_fallback():
+    with respx.mock(assert_all_called=False) as router:
+        native = router.get("http://127.0.0.1:8000/api/v1/models").mock(
+            return_value=httpx.Response(200, json=LOADED)
+        )
+        router.get("http://127.0.0.1:8000/v1/models").mock(
+            return_value=httpx.Response(
+                200, json={"data": [{"id": "served-alias", "max_model_len": 32768}]}
+            )
+        )
+        result = await get_model_context_length(
+            "http://127.0.0.1:8000", "openai", "served-alias"
+        )
+    assert result == {"context_length": 32768}
+    assert native.call_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "native",
+    [
+        httpx.Response(404),
+        UNKNOWN_PATH,
+        httpx.Response(200, json=["models"]),
+        httpx.Response(200, json={"models": [model("catalog/model", [])]}),
+    ],
+)
+async def test_fallback_without_loaded_context_stays_unknown(native):
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://127.0.0.1:8000/api/v1/models").mock(return_value=native)
+        router.get("http://127.0.0.1:8000/v1/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": "catalog/model"}]})
+        )
+        result = await get_model_context_length(
+            "http://127.0.0.1:8000", "openai", "catalog/model"
+        )
+    assert result == {"context_length": None}

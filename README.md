@@ -260,7 +260,7 @@ grid-inference-worker --uninstall-service
 | Backend | Type | Setup |
 |---------|------|-------|
 | [Ollama](https://ollama.com) | `ollama` | Install Ollama, `ollama pull llama3.2:3b`, done |
-| [LM Studio](https://lmstudio.ai) | `ollama` | Load a model, enable server in Developer tab |
+| [LM Studio](https://lmstudio.ai) | `openai` | Load a model, enable server in Developer tab |
 | [vLLM](https://github.com/vllm-project/vllm) | `openai` | `--served-model-name` + set `OPENAI_URL` |
 | [SGLang](https://github.com/sgl-project/sglang) | `openai` | Point `OPENAI_URL` at SGLang's OpenAI endpoint |
 | [LMDeploy](https://github.com/InternLM/lmdeploy) | `openai` | `lmdeploy serve api_server` + set `OPENAI_URL` |
