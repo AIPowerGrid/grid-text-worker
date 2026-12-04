@@ -141,6 +141,60 @@ async def test_check_url_with_v1_finds_vllm_models():
     assert info["url"] == "http://127.0.0.1:8000"
 
 
+LMSTUDIO_UNKNOWN_PATH = {"error": "Unexpected endpoint or method. (GET /api/tags)"}
+
+
+@pytest.mark.asyncio
+async def test_check_url_does_not_mistake_lmstudio_for_ollama():
+    """LM Studio answers unknown paths with HTTP 200 and an error body."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://127.0.0.1:1234/v1/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": "served-alias"}]})
+        )
+        router.get("http://127.0.0.1:1234/api/v1/models").mock(
+            return_value=httpx.Response(200, json={"models": [{"key": "catalog/model"}]})
+        )
+        router.get(url__startswith="http://127.0.0.1:1234/").mock(
+            return_value=httpx.Response(200, json=LMSTUDIO_UNKNOWN_PATH)
+        )
+        info = await check_backend_url("http://127.0.0.1:1234")
+    assert info["reachable"] and info["engine"] == "lmstudio"
+    assert info["name"] == "LM Studio"
+    assert info["models"] == ["served-alias"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [LMSTUDIO_UNKNOWN_PATH, {"models": None}, ["models"], "ok"])
+async def test_check_url_requires_an_ollama_model_list(body):
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://127.0.0.1:9000/api/tags").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+        router.get("http://127.0.0.1:9000/v1/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": "m"}]})
+        )
+        router.get(url__startswith="http://127.0.0.1:9000/").mock(
+            return_value=httpx.Response(404)
+        )
+        info = await check_backend_url("http://127.0.0.1:9000")
+    assert info["reachable"] and info["engine"] == "openai-compat"
+    assert info["models"] == ["m"]
+
+
+@pytest.mark.asyncio
+async def test_check_url_still_finds_ollama():
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://127.0.0.1:11434/api/tags").mock(
+            return_value=httpx.Response(200, json={"models": [{"name": "qwen3:latest"}]})
+        )
+        router.get("http://127.0.0.1:11434/api/version").mock(
+            return_value=httpx.Response(200, json={"version": "0.12.0"})
+        )
+        info = await check_backend_url("http://127.0.0.1:11434")
+    assert info["engine"] == "ollama" and info["models"] == ["qwen3"]
+    assert info["version"] == "0.12.0"
+
+
 def test_cli_backend_url_override_does_not_double_v1(monkeypatch):
     from inference_worker.config import Settings
 

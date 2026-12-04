@@ -59,6 +59,13 @@ launcher (CLI/GUI), backend detection, config, and cross-platform service instal
   for unloaded models are not runtime capacity. When a catalog key addresses
   multiple instances, use their smallest context; missing instance context
   leaves detection unknown and preserves the conservative fallback.
+- LM Studio answers unknown paths with HTTP 200 and an error body. Engine
+  probes must validate the response shape, never the status alone: Ollama
+  requires a `models` list from `/api/tags`, and LM Studio is identified by its
+  native `/api/v1/models` catalog. Setup stores LM Studio as an `openai`
+  backend, and older setups stored it as `ollama`, so context detection falls
+  back to the native loaded-instance context for those types when their own
+  probe reports none.
 - Ollama context detection reads `/api/ps` for the loaded model after preflight,
   never `/api/show`'s architecture limit. Unknown loaded context falls back to
   at most 4,096; an operator cap can only reduce it. This is metadata-based

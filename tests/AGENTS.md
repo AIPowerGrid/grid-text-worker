@@ -11,8 +11,9 @@ does not currently prove a live backend-to-Grid job lifecycle.
   platform helpers, and backend URL policy.
 - `test_lmstudio_context.py` - native loaded-instance aliases, catalog-key
   fallback, multiple-instance minimum, malformed/unloaded metadata, and the
-  actual worker context-detection/cap path. Mock HTTP metadata is not a live
-  LM Studio or production registration test.
+  actual worker context-detection/cap path, including the loaded-context
+  fallback for backends stored as `openai` or `ollama`. Mock HTTP metadata is
+  not a live LM Studio or production registration test.
 - `test_web_security.py` - management-plane redirect and backend-persistence
   boundaries, real login form parsing/cookies, model-test response handling,
   Core canary proxy redaction, dashboard-link clipboard behavior, and
@@ -29,7 +30,8 @@ does not currently prove a live backend-to-Grid job lifecycle.
   preservation of validator protocol fields in structured backend requests.
 - `test_headless_setup.py` - headless-server onboarding: shared vision verdict
   across parallel slots, reasoning-field nonce matching, trailing-`/v1` URLs,
-  prompt-free `--setup`, Linux service privilege fallback, the taken-dashboard-port
+  prompt-free `--setup`, engine identification when a server answers unknown
+  paths with HTTP 200, Linux service privilege fallback, the taken-dashboard-port
   exit, and line-buffered console output. Mocked HTTP and
   subprocess only; not a live vLLM or systemd test.
   Console browser-launch coverage keeps `--no-browser` independent of GUI and

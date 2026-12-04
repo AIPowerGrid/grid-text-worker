@@ -409,8 +409,10 @@ async def check_backend_url(url: str, api_key: str = "") -> dict:
             # Try Ollama first
             try:
                 resp = await client.get(f"{url}/api/tags")
-                if resp.status_code == 200:
-                    data = resp.json()
+                data = resp.json() if resp.status_code == 200 else None
+                # LM Studio answers unknown paths with HTTP 200 and an error
+                # body, so the status alone does not identify Ollama.
+                if isinstance(data, dict) and isinstance(data.get("models"), list):
                     info["reachable"] = True
                     info["engine"] = "ollama"
                     info["name"] = "Ollama"
@@ -481,6 +483,17 @@ async def check_backend_url(url: str, api_key: str = "") -> dict:
                             info["name"] = "KoboldCpp"
                             info["models"] = [data["result"]]
                             return info
+                except Exception:
+                    pass
+
+            # Try LM Studio's native catalog; models come from /v1/models below.
+            if not info["reachable"]:
+                try:
+                    resp = await client.get(f"{url}/api/v1/models")
+                    data = resp.json() if resp.status_code == 200 else None
+                    if isinstance(data, dict) and isinstance(data.get("models"), list):
+                        info["engine"] = "lmstudio"
+                        info["name"] = "LM Studio"
                 except Exception:
                     pass
 
@@ -598,6 +611,20 @@ def _lmstudio_loaded_context(models: object, model_name: Optional[str]) -> Optio
     return min(contexts) if contexts else None
 
 
+# Stored backend types and setup engine labels that may front LM Studio.
+_LMSTUDIO_FALLBACK_ENGINES = frozenset({None, "", "ollama", "openai", "openai-compat"})
+
+
+async def _lmstudio_context(client: httpx.AsyncClient, url: str, model_name: Optional[str]) -> Optional[int]:
+    """Loaded-instance context from LM Studio's native catalog, else None."""
+    # API identifiers live on loaded instances, not necessarily model keys.
+    resp = await client.get(f"{url}/api/v1/models")
+    if resp.status_code != 200:
+        return None
+    data = resp.json()
+    return _lmstudio_loaded_context(data.get("models"), model_name) if isinstance(data, dict) else None
+
+
 async def get_model_context_length(url: str, engine: str = None, model_name: str = None, api_key: str = "") -> dict:
     """Try to detect the model's context length from the backend.
     Returns {"context_length": int} or {"context_length": null}."""
@@ -651,10 +678,7 @@ async def get_model_context_length(url: str, engine: str = None, model_name: str
                         ctx = data.get("value")
 
             elif engine == "lmstudio":
-                # API identifiers live on loaded instances, not necessarily model keys.
-                resp = await client.get(f"{url}/api/v1/models")
-                if resp.status_code == 200:
-                    ctx = _lmstudio_loaded_context(resp.json().get("models"), model_name)
+                ctx = await _lmstudio_context(client, url, model_name)
 
             else:
                 # vLLM and other OpenAI-compat — check /v1/models for max_model_len
@@ -668,6 +692,11 @@ async def get_model_context_length(url: str, engine: str = None, model_name: str
                         if mml:
                             ctx = int(mml)
                             break
+
+            # Setup stores LM Studio as an OpenAI-compatible backend, and older
+            # setups stored it as Ollama. Neither probe above reports its context.
+            if ctx is None and engine in _LMSTUDIO_FALLBACK_ENGINES:
+                ctx = await _lmstudio_context(client, url, model_name)
     except Exception as e:
         logger.debug(f"Context length detection failed: {e}")
 
